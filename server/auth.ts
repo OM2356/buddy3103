@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import type { PublicUser, UserRole, UserSettings } from '../shared/types.ts';
-import { getDb } from './db.ts';
+import { execute, queryOne } from './db/index.ts';
 import { getAdminPasscode, getJwtSecret, JwtConfigError } from './env.ts';
 
 export const SESSION_COOKIE_NAME = 'buddy_session';
@@ -128,17 +128,16 @@ export function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-export function pruneExpiredSessions(): void {
-  const db = getDb();
+export async function pruneExpiredSessions(): Promise<void> {
   const nowIso = new Date().toISOString();
-  db.prepare(`DELETE FROM sessions WHERE expires_at <= ?`).run(nowIso);
+  await execute(`DELETE FROM sessions WHERE expires_at <= ?`, nowIso);
 }
 
-export function createSession(userId: string): { token: string; expiresAt: string } {
-  const db = getDb();
-  const userRow = db
-    .prepare(`SELECT id, email, role FROM users WHERE id = ? LIMIT 1`)
-    .get(userId) as { id: string; email: string; role: UserRole } | undefined;
+export async function createSession(userId: string): Promise<{ token: string; expiresAt: string }> {
+  const userRow = await queryOne<{ id: string; email: string; role: UserRole }>(
+    `SELECT id, email, role FROM users WHERE id = ? LIMIT 1`,
+    userId
+  );
   if (!userRow) {
     throw new Error('Cannot create session for unknown user.');
   }
@@ -160,17 +159,20 @@ export function createSession(userId: string): { token: string; expiresAt: strin
   });
   const tokenHash = hashToken(token);
 
-  // Clean up expired sessions opportunistically when issuing a new session
-  db.prepare(`DELETE FROM sessions WHERE expires_at <= ?`).run(nowIso);
-  db.prepare(
-    `INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`
-  ).run(sessionId, userId, tokenHash, expiresAt, nowIso);
+  await execute(`DELETE FROM sessions WHERE expires_at <= ?`, nowIso);
+  await execute(
+    `INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`,
+    sessionId,
+    userId,
+    tokenHash,
+    expiresAt,
+    nowIso
+  );
   return { token, expiresAt };
 }
 
-export function deleteSessionByHash(tokenHash: string): void {
-  const db = getDb();
-  db.prepare(`DELETE FROM sessions WHERE token_hash = ?`).run(tokenHash);
+export async function deleteSessionByHash(tokenHash: string): Promise<void> {
+  await execute(`DELETE FROM sessions WHERE token_hash = ?`, tokenHash);
 }
 
 export function isHttpsRequest(req: Request): boolean {
@@ -202,6 +204,7 @@ export function isHttpsRequest(req: Request): boolean {
 
   if (
     process.env.APP_URL?.startsWith('https://') ||
+    Boolean(process.env.RENDER_EXTERNAL_URL?.startsWith('https://')) ||
     Boolean(process.env.RAILWAY_PUBLIC_DOMAIN) ||
     Boolean(process.env.VERCEL)
   ) {
@@ -341,28 +344,26 @@ export type SessionValidationResult =
       status: 'not_found' | 'expired' | 'inactive';
     };
 
-export function validateSessionToken(token: string): SessionValidationResult {
+export async function validateSessionToken(token: string): Promise<SessionValidationResult> {
   const jwtCheck = verifyAuthJwt(token);
   const tokenHash = hashToken(token);
   if (!jwtCheck.valid) {
     if (jwtCheck.reason === 'expired') {
-      deleteSessionByHash(tokenHash);
+      await deleteSessionByHash(tokenHash);
       return { status: 'expired' };
     }
     return { status: 'not_found' };
   }
 
-  const db = getDb();
-  const row = db
-    .prepare(
-      `SELECT u.id, u.email, u.name, u.phone, u.role, u.language, u.is_active, u.created_at, s.id as session_id, s.expires_at
-       FROM sessions s
-       JOIN users u ON u.id = s.user_id
-       WHERE s.token_hash = ?`
-    )
-    .get(tokenHash) as
-    | (Omit<PublicUser, 'is_active'> & { is_active: number; session_id: string; expires_at: string })
-    | undefined;
+  const row = await queryOne<
+    Omit<PublicUser, 'is_active'> & { is_active: number; session_id: string; expires_at: string }
+  >(
+    `SELECT u.id, u.email, u.name, u.phone, u.role, u.language, u.is_active, u.created_at, s.id as session_id, s.expires_at
+     FROM sessions s
+     JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = ?`,
+    tokenHash
+  );
 
   if (!row || row.id !== jwtCheck.payload.sub) {
     return { status: 'not_found' };
@@ -371,7 +372,7 @@ export function validateSessionToken(token: string): SessionValidationResult {
   const expiresMs = new Date(row.expires_at).getTime();
   const nowMs = Date.now();
   if (!Number.isFinite(expiresMs) || expiresMs <= nowMs) {
-    deleteSessionByHash(tokenHash);
+    await deleteSessionByHash(tokenHash);
     return { status: 'expired' };
   }
 
@@ -383,7 +384,7 @@ export function validateSessionToken(token: string): SessionValidationResult {
   let renewed = false;
   if (expiresMs - nowMs < SESSION_TTL_MS / 2) {
     const nextExpiresAt = new Date(nowMs + SESSION_TTL_MS).toISOString();
-    db.prepare(`UPDATE sessions SET expires_at = ? WHERE id = ?`).run(nextExpiresAt, row.session_id);
+    await execute(`UPDATE sessions SET expires_at = ? WHERE id = ?`, nextExpiresAt, row.session_id);
     renewed = true;
   }
 
@@ -417,7 +418,7 @@ export type RequestSessionResolution =
       status: 'missing' | 'not_found' | 'expired' | 'inactive';
     };
 
-export function resolveSessionForRequest(req: Request): RequestSessionResolution {
+export async function resolveSessionForRequest(req: Request): Promise<RequestSessionResolution> {
   const candidates = extractCandidateTokens(req);
   if (candidates.length === 0) {
     return { status: 'missing' };
@@ -425,7 +426,7 @@ export function resolveSessionForRequest(req: Request): RequestSessionResolution
 
   let failureStatus: 'not_found' | 'expired' | 'inactive' = 'not_found';
   for (const candidate of candidates) {
-    const validation = validateSessionToken(candidate.token);
+    const validation = await validateSessionToken(candidate.token);
     if (validation.status === 'valid') {
       return {
         status: 'valid',
@@ -452,7 +453,6 @@ export function verifyCsrf(req: Request, res: Response, next: NextFunction): voi
     next();
     return;
   }
-  // Requests using explicit Authorization Bearer token are immune to cookie CSRF
   if (typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ')) {
     next();
     return;
@@ -485,10 +485,14 @@ export function verifyCsrf(req: Request, res: Response, next: NextFunction): voi
   res.status(403).json({ error: 'Invalid request origin or missing security header.' });
 }
 
-export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+export async function requireAuth(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
   let resolution: RequestSessionResolution;
   try {
-    resolution = resolveSessionForRequest(req);
+    resolution = await resolveSessionForRequest(req);
   } catch (err) {
     if (err instanceof JwtConfigError) {
       console.error('[Buddy Auth JWT Config Error]', {
@@ -575,16 +579,15 @@ export function requireRole(...roles: UserRole[]) {
   };
 }
 
-export function ensureDefaultSettings(userId: string): UserSettings {
-  const db = getDb();
-  const existing = db.prepare(`SELECT * FROM user_settings WHERE user_id = ?`).get(userId) as
-    | (Omit<UserSettings, 'reduced_motion' | 'voice_enabled' | 'notifications_enabled' | 'onboarding_completed'> & {
-        reduced_motion: number;
-        voice_enabled: number;
-        notifications_enabled: number;
-        onboarding_completed: number;
-      })
-    | undefined;
+export async function ensureDefaultSettings(userId: string): Promise<UserSettings> {
+  const existing = await queryOne<
+    Omit<UserSettings, 'reduced_motion' | 'voice_enabled' | 'notifications_enabled' | 'onboarding_completed'> & {
+      reduced_motion: number;
+      voice_enabled: number;
+      notifications_enabled: number;
+      onboarding_completed: number;
+    }
+  >(`SELECT * FROM user_settings WHERE user_id = ?`, userId);
 
   if (existing) {
     return {
@@ -597,13 +600,16 @@ export function ensureDefaultSettings(userId: string): UserSettings {
   }
 
   const now = new Date().toISOString();
-  db.prepare(
+  await execute(
     `INSERT INTO user_settings (
       user_id, text_size, contrast_mode, theme, reduced_motion,
       voice_enabled, voice_speed, voice_name, notifications_enabled,
       onboarding_completed, updated_at
-    ) VALUES (?, 'normal', 'standard', 'light', 0, 1, 'normal', NULL, 1, 0, ?)`
-  ).run(userId, now);
+    ) VALUES (?, 'normal', 'standard', 'light', 0, 1, 'normal', NULL, 1, 0, ?)
+    ON CONFLICT (user_id) DO NOTHING`,
+    userId,
+    now
+  );
 
   return {
     user_id: userId,
@@ -620,19 +626,18 @@ export function ensureDefaultSettings(userId: string): UserSettings {
   };
 }
 
-export function hasAdminConfigured(): {
+export async function hasAdminConfigured(): Promise<{
   hasEnvPasscode: boolean;
   hasClaimedPasscode: boolean;
   hasAdminUser: boolean;
-} {
-  const db = getDb();
+}> {
   const hasEnvPasscode = Boolean(getAdminPasscode());
-  const claimedRow = db.prepare(`SELECT value FROM system_config WHERE key = 'admin_passcode_hash'`).get() as
-    | { value: string }
-    | undefined;
-  const adminUserRow = db.prepare(`SELECT id FROM users WHERE role = 'admin' LIMIT 1`).get() as
-    | { id: string }
-    | undefined;
+  const claimedRow = await queryOne<{ value: string }>(
+    `SELECT value FROM system_config WHERE key = 'admin_passcode_hash'`
+  );
+  const adminUserRow = await queryOne<{ id: string }>(
+    `SELECT id FROM users WHERE role = 'admin' LIMIT 1`
+  );
   return {
     hasEnvPasscode,
     hasClaimedPasscode: Boolean(claimedRow?.value),
@@ -640,7 +645,7 @@ export function hasAdminConfigured(): {
   };
 }
 
-export function verifyAdminPasscode(passcode: string): boolean {
+export async function verifyAdminPasscode(passcode: string): Promise<boolean> {
   const envPass = getAdminPasscode();
   if (envPass) {
     const a = Buffer.from(passcode);
@@ -648,10 +653,9 @@ export function verifyAdminPasscode(passcode: string): boolean {
     if (a.length !== b.length) return false;
     return crypto.timingSafeEqual(a, b);
   }
-  const db = getDb();
-  const claimedRow = db.prepare(`SELECT value FROM system_config WHERE key = 'admin_passcode_hash'`).get() as
-    | { value: string }
-    | undefined;
+  const claimedRow = await queryOne<{ value: string }>(
+    `SELECT value FROM system_config WHERE key = 'admin_passcode_hash'`
+  );
   if (!claimedRow?.value) return false;
   return verifyPassword(passcode, claimedRow.value);
 }

@@ -1324,7 +1324,7 @@ test('Sessions and user data persist across server restarts, enforce expiry/inva
   let srv2: http.Server | undefined;
 
   try {
-    closeDb();
+    await closeDb();
     process.env.BUDDY_DB_PATH = nestedDbPath;
 
     // Boot server instance 1 (should auto-create nested-volume directory)
@@ -1395,7 +1395,7 @@ test('Sessions and user data persist across server restarts, enforce expiry/inva
     // Shut down server instance 1 and checkpoint + close SQLite cleanly
     await new Promise<void>((resolve) => srv1!.close(() => resolve()));
     srv1 = undefined;
-    closeDb();
+    await closeDb();
 
     // Boot server instance 2 against the SAME persistent SQLite file
     const app2 = createApp();
@@ -1464,7 +1464,7 @@ test('Sessions and user data persist across server restarts, enforce expiry/inva
   } finally {
     if (srv1) await new Promise<void>((resolve) => srv1!.close(() => resolve()));
     if (srv2) await new Promise<void>((resolve) => srv2!.close(() => resolve()));
-    closeDb();
+    await closeDb();
     if (prevDbPath === undefined) delete process.env.BUDDY_DB_PATH;
     else process.env.BUDDY_DB_PATH = prevDbPath;
     fs.rmSync(persistRoot, { recursive: true, force: true });
@@ -1857,7 +1857,7 @@ test('3103-zb41 Vercel preview CORS, frontend VITE_API_BASE_URL resolution, and 
   let srv: http.Server | undefined;
 
   try {
-    closeDb();
+    await closeDb();
     delete process.env.BUDDY_ALLOW_EPHEMERAL_DB;
     delete process.env.BUDDY_DB_PATH;
     delete process.env.RAILWAY_VOLUME_MOUNT_PATH;
@@ -1907,7 +1907,7 @@ test('3103-zb41 Vercel preview CORS, frontend VITE_API_BASE_URL resolution, and 
     assert.equal(sessionBody.code, 'DATABASE_ERROR');
   } finally {
     if (srv) await new Promise<void>((resolve) => srv!.close(() => resolve()));
-    closeDb();
+    await closeDb();
     if (prevRailwayEnv === undefined) delete process.env.RAILWAY_ENVIRONMENT;
     else process.env.RAILWAY_ENVIRONMENT = prevRailwayEnv;
     if (prevDbPath === undefined) delete process.env.BUDDY_DB_PATH;
@@ -2133,13 +2133,13 @@ test('AI conversation rename, Reminders CRUD with RBAC, and persistent recurring
 
   // 3. Persistent scheduler: delivers due reminder once, schedules next daily occurrence in Asia/Kolkata,
   //    and produces zero duplicates even after simulated DB restart (closeDb + re-open)
-  const firstRun = processDueReminders(new Date('2026-06-01T02:35:00.000Z'));
+  const firstRun = await processDueReminders(new Date('2026-06-01T02:35:00.000Z'));
   assert.equal(firstRun.processed, 1);
   assert.equal(firstRun.recurringScheduled, 1);
 
   // Re-open DB to simulate server restart
-  closeDb();
-  const secondRun = processDueReminders(new Date('2026-06-01T02:36:00.000Z'));
+  await closeDb();
+  const secondRun = await processDueReminders(new Date('2026-06-01T02:36:00.000Z'));
   assert.equal(secondRun.processed, 0);
   assert.equal(secondRun.recurringScheduled, 0);
 
@@ -2221,7 +2221,7 @@ test('Production JWT_SECRET enforcement, restart-persistent sessions, in-memory 
   let srv2: http.Server | undefined;
 
   try {
-    closeDb();
+    await closeDb();
     process.env.NODE_ENV = 'production';
     process.env.BUDDY_DB_PATH = prodDbFile;
     delete process.env.JWT_SECRET;
@@ -2271,7 +2271,7 @@ test('Production JWT_SECRET enforcement, restart-persistent sessions, in-memory 
 
     await new Promise<void>((resolve) => srv1!.close(() => resolve()));
     srv1 = undefined;
-    closeDb();
+    await closeDb();
 
     // Now configure persistent JWT_SECRET and verify session survives server restart
     process.env.JWT_SECRET = 'persistent-production-jwt-secret-32chars!';
@@ -2313,7 +2313,7 @@ test('Production JWT_SECRET enforcement, restart-persistent sessions, in-memory 
     // Simulate full backend shutdown & restart on the same SQLite DB & JWT_SECRET
     await new Promise<void>((resolve) => srv1!.close(() => resolve()));
     srv1 = undefined;
-    closeDb();
+    await closeDb();
 
     const appInstance2 = createApp();
     const prodUrl2 = await new Promise<string>((resolve) => {
@@ -2343,7 +2343,7 @@ test('Production JWT_SECRET enforcement, restart-persistent sessions, in-memory 
   } finally {
     if (srv1) await new Promise<void>((resolve) => srv1!.close(() => resolve()));
     if (srv2) await new Promise<void>((resolve) => srv2!.close(() => resolve()));
-    closeDb();
+    await closeDb();
     if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = prevNodeEnv;
     if (prevJwtSecret === undefined) delete process.env.JWT_SECRET;
@@ -2395,9 +2395,175 @@ test('Production JWT_SECRET enforcement, restart-persistent sessions, in-memory 
   }
 });
 
+test('Supabase PostgreSQL adapter helpers, 001_initial_schema.sql, Render /health endpoint, CORS, migration spec, and frontend cold-start retry', async () => {
+  const {
+    toPostgresPlaceholders,
+    sanitizeDatabaseErrorMessage,
+    isValidPostgresUrl,
+  } = await import('../server/config/database.ts');
+  const { isAllowedCorsOrigin } = await import('../server/app.ts');
+  const {
+    TABLE_MIGRATION_ORDER,
+    buildUpsertInsertSql,
+    migrateSqliteToPostgres,
+  } = await import('../scripts/migrate-sqlite-to-postgres.ts');
+  const {
+    ApiError,
+    checkBackendHealth,
+    isTransientWakeError,
+  } = await import('../src/services/api.ts');
 
+  // 1. PostgreSQL parameter conversion ignores single-quoted '?' and escaped '' quotes
+  const pgSql = toPostgresPlaceholders(
+    "SELECT * FROM messages WHERE conversation_id = ? AND content != '?' AND note != 'What''s next?' AND role = ?"
+  );
+  assert.equal(
+    pgSql,
+    "SELECT * FROM messages WHERE conversation_id = $1 AND content != '?' AND note != 'What''s next?' AND role = $2"
+  );
 
+  // 2. Credential sanitization & URL validation
+  assert.equal(isValidPostgresUrl('postgresql://postgres.abc:secret@aws-0-ap-south-1.pooler.supabase.com:6543/postgres'), true);
+  assert.equal(isValidPostgresUrl('mysql://user:pass@localhost:3306/db'), false);
+  const sanitized = sanitizeDatabaseErrorMessage(
+    new Error('connect failed for postgresql://postgres.abc:SuperSecretPass!@aws-0-ap-south-1.pooler.supabase.com:6543/postgres')
+  );
+  assert.equal(sanitized.includes('SuperSecretPass!'), false);
+  assert.ok(sanitized.includes('postgresql://***@'));
 
+  // 3. Initial SQL migration file defines all 20 tables, RLS, and indexes
+  const schemaPath = path.resolve(process.cwd(), 'server', 'db', 'migrations', '001_initial_schema.sql');
+  assert.equal(fs.existsSync(schemaPath), true);
+  const schemaSql = fs.readFileSync(schemaPath, 'utf8');
+  assert.equal(TABLE_MIGRATION_ORDER.length, 20);
+  for (const spec of TABLE_MIGRATION_ORDER) {
+    assert.ok(
+      schemaSql.includes(`CREATE TABLE IF NOT EXISTS ${spec.table}`),
+      `Expected 001_initial_schema.sql to define table ${spec.table}`
+    );
+    const upsertSql = buildUpsertInsertSql(spec);
+    assert.ok(upsertSql.includes(`INSERT INTO ${spec.table}`));
+    assert.ok(upsertSql.includes('ON CONFLICT DO NOTHING'));
+  }
+  assert.ok(schemaSql.includes('ENABLE ROW LEVEL SECURITY'));
+  assert.ok(schemaSql.includes('CREATE INDEX IF NOT EXISTS'));
 
+  // 4. Migration utility refuses cleanly when SQLite source file does not exist
+  await assert.rejects(
+    () =>
+      migrateSqliteToPostgres({
+        sqlitePath: path.join(os.tmpdir(), `nonexistent-buddy-${Date.now()}.db`),
+        databaseUrl: 'postgresql://postgres:pass@localhost:5432/postgres',
+      }),
+    /SQLite database file not found/
+  );
 
+  // 5. Render /health endpoint returns 200 when healthy and 503 when RENDER=true without DATABASE_URL
+  const rootHealthRes = await fetch(`${baseUrl}/health`);
+  assert.equal(rootHealthRes.status, 200);
+  const rootHealthJson = (await rootHealthRes.json()) as {
+    status: string;
+    database: string;
+    engine: string;
+  };
+  assert.equal(rootHealthJson.status, 'ok');
+  assert.equal(rootHealthJson.database, 'connected');
+  assert.equal(rootHealthJson.engine, 'sqlite');
 
+  const prevRender = process.env.RENDER;
+  const prevDbUrl = process.env.DATABASE_URL;
+  process.env.RENDER = 'true';
+  delete process.env.DATABASE_URL;
+  try {
+    const degradedHealthRes = await fetch(`${baseUrl}/health`);
+    assert.equal(degradedHealthRes.status, 503);
+    const degradedJson = (await degradedHealthRes.json()) as {
+      status: string;
+      database: string;
+      message?: string;
+    };
+    assert.equal(degradedJson.status, 'error');
+    assert.equal(degradedJson.database, 'disconnected');
+    assert.ok(typeof degradedJson.message === 'string' && degradedJson.message.includes('DATABASE_URL'));
+  } finally {
+    if (prevRender === undefined) delete process.env.RENDER;
+    else process.env.RENDER = prevRender;
+    if (prevDbUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = prevDbUrl;
+  }
+
+  // 6. CORS origin checks for Render & Vercel production environments
+  const renderProdEnv: NodeJS.ProcessEnv = {
+    NODE_ENV: 'production',
+    RENDER: 'true',
+    RENDER_EXTERNAL_URL: 'https://buddy-elder-ai-backend.onrender.com',
+    ALLOWED_ORIGINS: 'https://buddy-elder-ai-web.onrender.com,https://buddy-ai-agent-3103-jvj5.vercel.app',
+  };
+  assert.equal(
+    isAllowedCorsOrigin('https://buddy-elder-ai-web.onrender.com', 'buddy-elder-ai-backend.onrender.com', renderProdEnv),
+    true
+  );
+  assert.equal(
+    isAllowedCorsOrigin('https://buddy-ai-agent-3103-jvj5.vercel.app', 'buddy-elder-ai-backend.onrender.com', renderProdEnv),
+    true
+  );
+  assert.equal(
+    isAllowedCorsOrigin('https://evil-untrusted-site.onrender.com', 'buddy-elder-ai-backend.onrender.com', renderProdEnv),
+    false
+  );
+  assert.equal(
+    isAllowedCorsOrigin('http://localhost:3000', 'buddy-elder-ai-backend.onrender.com', renderProdEnv),
+    false
+  );
+  assert.equal(
+    isAllowedCorsOrigin('https://anything.onrender.com', 'buddy-elder-ai-backend.onrender.com', {
+      NODE_ENV: 'production',
+      RENDER: 'true',
+      ALLOWED_ORIGINS: 'https://*.onrender.com',
+    }),
+    false
+  );
+
+  // 7. Frontend cold-start retry handles transient 502 HTML gateway response and triggers onWaking
+  const origFetch = globalThis.fetch;
+  let attempts = 0;
+  let wakingTriggered = false;
+  globalThis.fetch = (async () => {
+    attempts += 1;
+    if (attempts === 1) {
+      return new Response('<html><body>Bad Gateway</body></html>', {
+        status: 502,
+        headers: { 'Content-Type': 'text/html' },
+      });
+    }
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        status: 'ok',
+        database: { engine: 'postgres', durable: true, ok: true },
+        auth: { configured: true },
+      }),
+      {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }
+    );
+  }) as typeof fetch;
+
+  try {
+    const wokenHealth = await checkBackendHealth(5_000, {
+      retries: 1,
+      retryDelayMs: 10,
+      onWaking: () => {
+        wakingTriggered = true;
+      },
+    });
+    assert.equal(attempts, 2);
+    assert.equal(wakingTriggered, true);
+    assert.equal(wokenHealth.ok, true);
+    assert.equal(isTransientWakeError(new ApiError('502 Bad Gateway', 502)), true);
+    assert.equal(isTransientWakeError(new Error('502 Bad Gateway')), false);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

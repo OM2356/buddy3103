@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { ReminderCategory, ReminderRecurrence } from '../shared/types.ts';
-import { getDb } from './db.ts';
+import { queryAll, withTransaction } from './db/index.ts';
 
 export const ALLOWED_REMINDER_CATEGORIES: ReadonlySet<ReminderCategory> = new Set([
   'medication',
@@ -163,74 +163,59 @@ interface DueReminderRow {
 }
 
 /**
- * SQLite-backed persistent due-reminder dispatcher.
+ * Database-backed persistent due-reminder dispatcher (PostgreSQL + local SQLite).
  * Safe to invoke periodically and immediately after server restarts without causing duplicate delivery.
  */
-export function processDueReminders(nowDate: Date = new Date()): DueReminderRunResult {
-  const db = getDb();
+export async function processDueReminders(nowDate: Date = new Date()): Promise<DueReminderRunResult> {
   const nowIso = nowDate.toISOString();
 
-  const dueRows = db
-    .prepare(
-      `SELECT id, senior_id, created_by, category, title, message, scheduled_for,
-              COALESCE(recurrence_rule, 'none') AS recurrence_rule,
-              COALESCE(timezone, 'UTC') AS timezone,
-              voice_enabled
-       FROM reminders
-       WHERE delivery_status = 'scheduled'
-         AND last_sent_at IS NULL
-         AND scheduled_for <= ?
-       ORDER BY scheduled_for ASC
-       LIMIT 100`
-    )
-    .all(nowIso) as unknown as DueReminderRow[];
+  const dueRows = await queryAll<DueReminderRow>(
+    `SELECT id, senior_id, created_by, category, title, message, scheduled_for,
+            COALESCE(recurrence_rule, 'none') AS recurrence_rule,
+            COALESCE(timezone, 'UTC') AS timezone,
+            voice_enabled
+     FROM reminders
+     WHERE delivery_status = 'scheduled'
+       AND last_sent_at IS NULL
+       AND scheduled_for <= ?
+     ORDER BY scheduled_for ASC
+     LIMIT 100`,
+    nowIso
+  );
 
   if (dueRows.length === 0) {
     return { processed: 0, recurringScheduled: 0, skippedDuplicates: 0 };
   }
 
-  let processed = 0;
-  let recurringScheduled = 0;
-  let skippedDuplicates = 0;
-
-  db.exec('BEGIN IMMEDIATE;');
-  try {
-    const markSentStmt = db.prepare(
-      `UPDATE reminders
-       SET delivery_status = 'sent',
-           last_sent_at = ?,
-           last_error = NULL,
-           updated_at = ?
-       WHERE id = ?
-         AND delivery_status = 'scheduled'
-         AND last_sent_at IS NULL`
-    );
-    const insertNotifStmt = db.prepare(
-      `INSERT INTO notifications (id, user_id, type, title, body, is_read, created_at)
-       VALUES (?, ?, 'reminder', ?, ?, 0, ?)`
-    );
-    const findExistingNextStmt = db.prepare(
-      `SELECT id FROM reminders
-       WHERE senior_id = ? AND title = ? AND scheduled_for = ? AND COALESCE(recurrence_rule, 'none') = ?
-       LIMIT 1`
-    );
-    const insertNextReminderStmt = db.prepare(
-      `INSERT INTO reminders (
-        id, senior_id, created_by, category, title, message,
-        scheduled_for, recurrence_rule, timezone, voice_enabled,
-        delivery_status, retry_count, last_error, last_sent_at, completed_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', 0, NULL, NULL, NULL, ?, ?)`
-    );
+  return withTransaction(async (tx) => {
+    let processed = 0;
+    let recurringScheduled = 0;
+    let skippedDuplicates = 0;
 
     for (const row of dueRows) {
-      const updateRes = markSentStmt.run(nowIso, nowIso, row.id);
-      if (Number(updateRes.changes) === 0) {
+      const updateRes = await tx.execute(
+        `UPDATE reminders
+         SET delivery_status = 'sent',
+             last_sent_at = ?,
+             last_error = NULL,
+             updated_at = ?
+         WHERE id = ?
+           AND delivery_status = 'scheduled'
+           AND last_sent_at IS NULL`,
+        nowIso,
+        nowIso,
+        row.id
+      );
+
+      if (updateRes.changes === 0) {
         skippedDuplicates += 1;
         continue;
       }
 
       processed += 1;
-      insertNotifStmt.run(
+      await tx.execute(
+        `INSERT INTO notifications (id, user_id, type, title, body, is_read, created_at)
+         VALUES (?, ?, 'reminder', ?, ?, 0, ?)`,
         crypto.randomUUID(),
         row.senior_id,
         `Reminder: ${row.title}`,
@@ -240,18 +225,28 @@ export function processDueReminders(nowDate: Date = new Date()): DueReminderRunR
 
       if (row.recurrence_rule === 'daily' || row.recurrence_rule === 'weekly') {
         let nextIso = computeNextRecurrenceIso(row.scheduled_for, row.recurrence_rule, row.timezone);
-        // If server was offline for multiple periods, advance cleanly to the next occurrence after nowIso
         let safety = 0;
         while (nextIso && nextIso <= nowIso && safety < 366) {
           nextIso = computeNextRecurrenceIso(nextIso, row.recurrence_rule, row.timezone);
           safety += 1;
         }
         if (nextIso) {
-          const dup = findExistingNextStmt.get(row.senior_id, row.title, nextIso, row.recurrence_rule) as
-            | { id: string }
-            | undefined;
+          const dup = await tx.queryOne<{ id: string }>(
+            `SELECT id FROM reminders
+             WHERE senior_id = ? AND title = ? AND scheduled_for = ? AND COALESCE(recurrence_rule, 'none') = ?
+             LIMIT 1`,
+            row.senior_id,
+            row.title,
+            nextIso,
+            row.recurrence_rule
+          );
           if (!dup) {
-            insertNextReminderStmt.run(
+            await tx.execute(
+              `INSERT INTO reminders (
+                id, senior_id, created_by, category, title, message,
+                scheduled_for, recurrence_rule, timezone, voice_enabled,
+                delivery_status, retry_count, last_error, last_sent_at, completed_at, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', 0, NULL, NULL, NULL, ?, ?)`,
               crypto.randomUUID(),
               row.senior_id,
               row.created_by,
@@ -271,19 +266,14 @@ export function processDueReminders(nowDate: Date = new Date()): DueReminderRunR
       }
     }
 
-    db.exec('COMMIT;');
-  } catch (err) {
-    db.exec('ROLLBACK;');
-    throw err;
-  }
-
-  return { processed, recurringScheduled, skippedDuplicates };
+    return { processed, recurringScheduled, skippedDuplicates };
+  });
 }
 
 export function startReminderScheduler(intervalMs = 30_000): () => void {
-  const runTick = () => {
+  const runTick = async () => {
     try {
-      const result = processDueReminders();
+      const result = await processDueReminders();
       if (result.processed > 0) {
         console.info('[Buddy Reminder Scheduler]', result);
       }
@@ -292,8 +282,10 @@ export function startReminderScheduler(intervalMs = 30_000): () => void {
     }
   };
 
-  runTick();
-  const timer = setInterval(runTick, intervalMs);
+  void runTick();
+  const timer = setInterval(() => {
+    void runTick();
+  }, intervalMs);
   timer.unref();
   return () => clearInterval(timer);
 }

@@ -17,17 +17,20 @@
     "lint": "tsc --noEmit",
     "test": "node --test tests/gemini.test.ts tests/api.test.ts",
     "cli:messaging": "tsx scripts/messaging-cli.ts",
-    "diagnose:gemini": "tsx scripts/gemini-diagnose.ts"
+    "diagnose:gemini": "tsx scripts/gemini-diagnose.ts",
+    "db:migrate:sqlite-to-pg": "tsx scripts/migrate-sqlite-to-postgres.ts"
   },
   "dependencies": {
     "@google/genai": "^2.32.0",
     "@tailwindcss/vite": "^4.3.3",
+    "@types/pg": "^8.23.1",
     "@vitejs/plugin-react": "^6.1.1",
     "cross-env": "^10.1.0",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
+    "pg": "^8.23.1",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "tsx": "^4.21.0",

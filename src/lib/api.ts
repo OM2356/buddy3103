@@ -182,7 +182,7 @@ export function resolveApiBase(
     return {
       baseUrl: '',
       configError:
-        'VITE_API_BASE_URL cannot point to localhost on a deployed website. Configure it to your live Railway backend URL.',
+        'VITE_API_BASE_URL cannot point to localhost on a deployed website. Configure it to your live backend URL (for example your Render Web Service URL).',
     };
   }
 
@@ -392,7 +392,7 @@ export async function apiRequest<T>(
 
   const targetUrl = buildApiUrl(baseUrl, path);
   const normalizedPath = targetUrl.startsWith('http') ? new URL(targetUrl).pathname : targetUrl;
-  const timeoutMs = options.timeoutMs ?? 35_000;
+  const timeoutMs = options.timeoutMs ?? 40_000;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -409,7 +409,7 @@ export async function apiRequest<T>(
     clearTimeout(timer);
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw new ApiError(
-        'The Buddy Elder AI server took too long to respond. Please tap Retry in a moment.',
+        'The Buddy Elder AI server is taking longer than expected (it may be waking up). Please wait a few seconds and tap Retry.',
         504,
         'TIMEOUT_ERROR'
       );
@@ -520,21 +520,53 @@ export async function apiRequest<T>(
   return data as T;
 }
 
-export async function checkBackendHealth(timeoutMs = 10_000): Promise<BackendHealthResponse> {
-  const health = await apiRequest<BackendHealthResponse>('/api/health', { timeoutMs });
-  if (!health || health.ok !== true || health.status !== 'ok') {
-    throw new ApiError(
-      'Backend server reported a degraded health state.',
-      503,
-      'BACKEND_DEGRADED'
-    );
+export function isTransientWakeError(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return false;
+  return (
+    err.status === 502 ||
+    err.status === 504 ||
+    err.code === 'TIMEOUT_ERROR' ||
+    err.code === 'BACKEND_UNAVAILABLE' ||
+    err.code === 'CORS_OR_BACKEND_ERROR'
+  );
+}
+
+export async function checkBackendHealth(
+  timeoutMs = 25_000,
+  options: { retries?: number; retryDelayMs?: number; onWaking?: () => void } = {}
+): Promise<BackendHealthResponse> {
+  const maxRetries = Math.max(0, options.retries ?? 0);
+  const retryDelayMs = Math.max(250, options.retryDelayMs ?? 1_500);
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const health = await apiRequest<BackendHealthResponse>('/api/health', { timeoutMs });
+      if (!health || health.ok !== true || health.status !== 'ok') {
+        throw new ApiError(
+          'Backend server reported a degraded health state.',
+          503,
+          'BACKEND_DEGRADED'
+        );
+      }
+      if (health.database && health.database.ok === false) {
+        throw new ApiError(
+          health.database.warning || 'Backend database health check failed.',
+          503,
+          'DATABASE_UNAVAILABLE'
+        );
+      }
+      return health;
+    } catch (err) {
+      lastError = err;
+      if (attempt < maxRetries && isTransientWakeError(err)) {
+        options.onWaking?.();
+        await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+        continue;
+      }
+      throw err;
+    }
   }
-  if (health.database && health.database.ok === false) {
-    throw new ApiError(
-      health.database.warning || 'Backend database health check failed.',
-      503,
-      'DATABASE_UNAVAILABLE'
-    );
-  }
-  return health;
+
+  throw lastError;
 }

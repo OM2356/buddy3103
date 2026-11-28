@@ -19,6 +19,11 @@ const PLACEHOLDER_VALUES = new Set([
   'your-jwt-secret',
   'your-strong-jwt-secret',
   'MY_JWT_SECRET',
+  'replace-with-a-strong-random-secret-at-least-32-chars',
+  'replace-with-a-strong-admin-passcode',
+  'your-supabase-anon-key',
+  'your-supabase-service-role-key',
+  'https://your-project-ref.supabase.co',
 ]);
 
 /**
@@ -385,6 +390,12 @@ export function isProductionRuntime(env: NodeJS.ProcessEnv = process.env): boole
     env.VERCEL === 'true' ||
     Boolean(env.VERCEL_ENV) ||
     Boolean(env.NOW_REGION);
+  const isRender = Boolean(
+    env.RENDER === 'true' ||
+      env.RENDER_SERVICE_ID ||
+      env.RENDER_EXTERNAL_URL ||
+      env.RENDER_INSTANCE_ID
+  );
   const isRailway = Boolean(
     env.RAILWAY_ENVIRONMENT ||
       env.RAILWAY_PROJECT_ID ||
@@ -392,7 +403,37 @@ export function isProductionRuntime(env: NodeJS.ProcessEnv = process.env): boole
       env.RAILWAY_VOLUME_MOUNT_PATH ||
       env.RAILWAY_PUBLIC_DOMAIN
   );
-  return env.NODE_ENV === 'production' || isVercel || isRailway;
+  return env.NODE_ENV === 'production' || isVercel || isRender || isRailway;
+}
+
+export interface StartupEnvironmentValidation {
+  isProduction: boolean;
+  warnings: string[];
+  errors: string[];
+}
+
+export function validateStartupEnvironment(env: NodeJS.ProcessEnv = process.env): StartupEnvironmentValidation {
+  loadServerEnv();
+  const isProd = isProductionRuntime(env);
+  const warnings: string[] = [];
+  const errors: string[] = [];
+
+  if (!isJwtSecretConfiguredInEnv()) {
+    const msg = 'JWT_SECRET is missing or shorter than 16 characters.';
+    if (isProd && env.BUDDY_ALLOW_EPHEMERAL_JWT !== 'true') errors.push(msg);
+    else warnings.push(msg);
+  }
+
+  const aiCfg = validateGeminiStartupConfig();
+  if (!aiCfg.configured || !aiCfg.valid) {
+    warnings.push(aiCfg.message);
+  }
+
+  if (isProd && !env.ALLOWED_ORIGINS && !env.APP_URL) {
+    warnings.push('ALLOWED_ORIGINS / APP_URL not set; cross-origin browser requests will only match built-in Vercel project origins.');
+  }
+
+  return { isProduction: isProd, warnings, errors };
 }
 
 export function isJwtSecretConfiguredInEnv(): boolean {

@@ -4,11 +4,20 @@ dist/
 coverage/
 .DS_Store
 *.log
+logs/
+tmp/
+temp/
+.env
 .env*
 !.env.example
 data/
 *.db
 *.db-wal
 *.db-shm
+*.sqlite
+*.sqlite3
+*.pem
+*.key
 .vercel/
+
 

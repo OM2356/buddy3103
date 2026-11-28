@@ -1,18 +1,41 @@
 import './server/env.ts';
-import { getGeminiKeyInfo, isJwtSecretConfiguredInEnv, validateGeminiStartupConfig } from './server/env.ts';
+import {
+  getGeminiKeyInfo,
+  isJwtSecretConfiguredInEnv,
+  validateGeminiStartupConfig,
+  validateStartupEnvironment,
+} from './server/env.ts';
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { warmUpGeminiModelDiscovery } from './server/ai.ts';
 import { createApp } from './server/app.ts';
-import { closeDb, getDatabaseStatus, getDbPath } from './server/db.ts';
+import { closeDb, ensureSchemaReady, getDatabaseStatus, getDbPath } from './server/db/index.ts';
 import { startReminderScheduler } from './server/reminders.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function startServer() {
+  const startupEnv = validateStartupEnvironment();
+  for (const warnMsg of startupEnv.warnings) {
+    console.warn(`[Buddy Env Validation] ${warnMsg}`);
+  }
+  for (const errMsg of startupEnv.errors) {
+    console.error(`[Buddy Env Validation] ERROR: ${errMsg}`);
+  }
+
+  let schemaInitialized = false;
+  try {
+    await ensureSchemaReady();
+    schemaInitialized = true;
+  } catch (err) {
+    console.error('[Buddy Elder AI Startup DB Warning]', {
+      message: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   const app = createApp();
   const PORT = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
@@ -59,7 +82,7 @@ async function startServer() {
 
   const httpServer = app.listen(PORT, '0.0.0.0', () => {
     const dbMeta = app.locals.buddyMeta as
-      | { dbMode?: string; dbReady?: boolean; aiConfigured?: boolean; messagingConfigured?: boolean }
+      | { dbMode?: string; dbEngine?: string; dbReady?: boolean; aiConfigured?: boolean; messagingConfigured?: boolean }
       | undefined;
     const dbStatus = getDatabaseStatus();
     let resolvedDbPath = 'unconfigured';
@@ -75,8 +98,10 @@ async function startServer() {
       `Buddy Elder AI server running on http://0.0.0.0:${PORT} (${isProd ? 'production' : 'development'})`,
       {
         ...(dbMeta ?? {}),
+        dbEngine: dbStatus.engine,
         dbDurable: dbStatus.durable,
-        dbPath: resolvedDbPath,
+        dbReady: schemaInitialized || Boolean(dbMeta?.dbReady),
+        dbTarget: resolvedDbPath,
         aiKeySource: getGeminiKeyInfo().source,
         appUrlConfigured: Boolean(process.env.APP_URL),
         allowedOriginsConfigured: Boolean(process.env.ALLOWED_ORIGINS),
@@ -87,9 +112,7 @@ async function startServer() {
     const jwtSecretConfigured = isJwtSecretConfiguredInEnv();
     console.log('AI Provider: Gemini');
     console.log(`AI Configuration: ${keyInfo.configured ? `Configured (${keyInfo.varName})` : 'NOT CONFIGURED'}`);
-    if (!aiStartup.configured) {
-      console.warn(`[Buddy AI Startup Validation] ${aiStartup.message}`);
-    } else if (!aiStartup.valid) {
+    if (!aiStartup.configured || !aiStartup.valid) {
       console.warn(`[Buddy AI Startup Validation] ${aiStartup.message}`);
     } else {
       console.log(`[Buddy AI Startup Validation] ${aiStartup.message}`);
@@ -99,14 +122,16 @@ async function startServer() {
     } else if (isProd && process.env.BUDDY_ALLOW_EPHEMERAL_JWT !== 'true') {
       console.error(
         '[Buddy Auth Startup] ERROR: Persistent JWT_SECRET environment variable is missing or shorter than 16 chars in production! ' +
-          'Authentication endpoints will return 503 JWT_SECRET_MISSING until JWT_SECRET (>= 16 chars) is set in Railway/host environment variables.'
+          'Authentication endpoints will return 503 JWT_SECRET_MISSING until JWT_SECRET (>= 16 chars) is set in Render/host environment variables.'
       );
     } else {
       console.log('[Buddy Auth Startup] JWT signing using per-process ephemeral secret (development mode).');
     }
-    if (dbMeta?.dbReady) {
+    if (schemaInitialized || dbMeta?.dbReady) {
       stopReminderScheduler = startReminderScheduler(30_000);
-      console.log('[Buddy Reminder Scheduler] Persistent SQLite reminder scheduler started (30s interval).');
+      console.log(
+        `[Buddy Reminder Scheduler] Persistent ${dbStatus.engine === 'postgres' ? 'PostgreSQL' : 'SQLite'} reminder scheduler started (30s interval).`
+      );
     } else {
       console.warn('[Buddy Reminder Scheduler] Deferred until database configuration is ready.');
     }
@@ -124,17 +149,15 @@ async function startServer() {
     if (shuttingDown) return;
     shuttingDown = true;
     stopReminderScheduler?.();
-    console.log(`[Buddy Elder AI] Received ${signal}. Closing server and checkpointing database...`);
+    console.log(`[Buddy Elder AI] Received ${signal}. Closing server and draining database connections...`);
     const forceTimer = setTimeout(() => {
-      closeDb();
-      process.exit(1);
+      void closeDb().finally(() => process.exit(1));
     }, 5000);
     forceTimer.unref();
 
     httpServer.close(() => {
       clearTimeout(forceTimer);
-      closeDb();
-      process.exit(0);
+      void closeDb().finally(() => process.exit(0));
     });
   };
 
@@ -149,8 +172,7 @@ async function startServer() {
     } else {
       console.error('Buddy Elder AI server error:', err.message);
     }
-    closeDb();
-    process.exit(1);
+    void closeDb().finally(() => process.exit(1));
   });
 }
 
@@ -161,7 +183,6 @@ const isVercel = process.env.VERCEL === '1' || process.env.VERCEL === 'true' || 
 if (!isVercel) {
   startServer().catch((err) => {
     console.error('Failed to start server:', err instanceof Error ? err.message : err);
-    closeDb();
-    process.exit(1);
+    void closeDb().finally(() => process.exit(1));
   });
 }

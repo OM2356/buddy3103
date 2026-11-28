@@ -33,7 +33,7 @@ export function validateBuildApiBaseUrl(
   const host = parsed.hostname.toLowerCase();
   if (host.endsWith('.railway.internal')) {
     throw new Error(
-      `[Buddy Build Validation] VITE_API_BASE_URL cannot use private internal host "${host}". Use your public Railway URL.`
+      `[Buddy Build Validation] VITE_API_BASE_URL cannot use private internal host "${host}". Use your public backend URL (for example your Render Web Service https://...onrender.com URL).`
     );
   }
   if (options.isProductionBuild && (host === 'localhost' || host === '127.0.0.1' || host === '::1')) {

@@ -6,6 +6,7 @@ import {
   bumpAuthGeneration,
   checkBackendHealth,
   getApiBaseConfig,
+  isTransientWakeError,
   setAuthToken,
   setOnUnauthorizedHandler,
   type BackendHealthResponse,
@@ -27,7 +28,7 @@ export interface AdminSetupStatus {
 }
 
 export interface BackendHealthState {
-  status: 'checking' | 'healthy' | 'degraded' | 'unavailable';
+  status: 'checking' | 'waking' | 'healthy' | 'degraded' | 'unavailable';
   error: string | null;
   apiBaseUrl: string;
   details?: BackendHealthResponse;
@@ -108,8 +109,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const [healthOutcome, sessionOutcome] = await Promise.allSettled([
-      checkBackendHealth(),
+    const wakingTimer = setTimeout(() => {
+      if (authEpochRef.current !== epoch) return;
+      setBackendHealth((prev) =>
+        prev.status === 'checking'
+          ? {
+              status: 'waking',
+              error: 'Waking up Buddy Elder AI server (free hosting can take 15-30 seconds on first visit)...',
+              apiBaseUrl: cfg.baseUrl,
+            }
+          : prev
+      );
+    }, 3_000);
+
+    const fetchSession = () =>
       apiRequest<{
         authenticated: boolean;
         token?: string;
@@ -117,8 +130,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         settings: UserSettings | null;
         adminSetup: AdminSetupStatus;
         reason?: string;
-      }>('/api/auth/session'),
+      }>('/api/auth/session', { timeoutMs: 30_000 });
+
+    const [healthOutcome, sessionOutcome] = await Promise.allSettled([
+      checkBackendHealth(25_000, {
+        retries: 1,
+        retryDelayMs: 1_500,
+        onWaking: () => {
+          if (authEpochRef.current !== epoch) return;
+          setBackendHealth({
+            status: 'waking',
+            error: 'Waking up Buddy Elder AI server (this can take 15-30 seconds)...',
+            apiBaseUrl: cfg.baseUrl,
+          });
+        },
+      }),
+      fetchSession().catch(async (err) => {
+        if (isTransientWakeError(err) && authEpochRef.current === epoch) {
+          await new Promise((resolve) => setTimeout(resolve, 1_500));
+          return fetchSession();
+        }
+        throw err;
+      }),
     ]);
+
+    clearTimeout(wakingTimer);
 
     // Ignore stale session-check results if login/logout/another refresh superseded this call
     if (authEpochRef.current !== epoch) {

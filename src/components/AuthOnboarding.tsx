@@ -365,15 +365,24 @@ export function AuthOnboarding() {
             </div>
 
             {effectiveNotice && !error && (
-              <div role="status" className="mb-4 p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-200 text-base flex items-center justify-between gap-3">
+              <div role="status" className="mb-4 p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-200 text-base flex flex-wrap items-center justify-between gap-3">
                 <span>{effectiveNotice}</span>
-                <button
-                  type="button"
-                  onClick={clearSessionNotice}
-                  className="text-xs font-semibold underline shrink-0 cursor-pointer"
-                >
-                  Dismiss
-                </button>
+                <div className="flex items-center gap-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void refreshSession()}
+                    className="text-xs font-semibold underline cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearSessionNotice}
+                    className="text-xs font-semibold underline cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
               </div>
             )}
             {error && (

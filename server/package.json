@@ -1,0 +1,14 @@
+{
+  "name": "buddy-elder-ai-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Buddy Elder AI Node.js + Express backend metadata (dependencies managed at repository root).",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "cross-env NODE_ENV=production tsx ../server.ts",
+    "dev": "tsx ../server.ts"
+  }
+}
