@@ -1,114 +1,169 @@
-# Buddy AI Agent – Buddy Elder AI
+# 🤖 Buddy Elder AI – AI-Powered Elderly Assistance Agent
 
-## 👴🤖 About the Project
+> An intelligent AI companion designed to help senior citizens learn technology, access information, and use digital services with confidence.
 
-**Buddy Elder AI** is an AI-powered elderly assistance and educational agent designed to help senior citizens use technology confidently, access useful information, and interact with AI through a simple, accessible interface.
+<p align="center">
+  <a href="https://buddy3103.vercel.app/">
+    <strong>🌐 Live Demo – Buddy Elder AI</strong>
+  </a>
+</p>
 
-The platform focuses on making technology easier, safer, and more accessible for elderly people through AI-powered conversations, voice interaction, digital learning, and safety assistance.
+---
 
-## 🎯 Project Objectives
+## 📌 About the Project
 
-- Help elderly people learn digital technology.
-- Provide simple and understandable AI responses.
-- Support voice-based and text-based interactions.
-- Improve digital literacy among senior citizens.
-- Provide assistance with smartphones, WhatsApp, email, and internet browsing.
-- Promote safety awareness and scam prevention.
-- Support caregivers in staying connected with elderly users.
-- Create an accessible and user-friendly experience.
+**Buddy Elder AI** is an AI-powered elderly assistance platform developed to make technology easier, safer, and more accessible for senior citizens.
 
-## ✨ Features
+The project focuses on providing a friendly AI companion that can answer questions in simple language, assist with digital learning, and help elderly users navigate everyday technology.
 
-### 🤖 AI Assistant
-- AI-powered conversational assistant.
-- Answers user questions in simple language.
-- Context-aware conversations.
-- Educational and informational assistance.
+Buddy aims to reduce the digital divide between generations by combining Artificial Intelligence, accessibility-focused design, conversational assistance, and digital education in a single platform.
 
-### 🗣️ Voice Assistance
-- Voice input for easy interaction.
-- Speech-based communication.
-- Designed for users who may have difficulty typing.
+## 🎯 Problem Statement
 
-### 📚 Digital Learning
-- Smartphone basics.
-- WhatsApp usage.
-- Email basics.
-- Internet browsing.
-- Online safety.
-- Digital literacy lessons.
+Many elderly people face difficulties using modern digital technology, including smartphones, online services, messaging applications, email, and internet platforms.
 
-### 🛡️ Safety & Awareness
-- Scam and fraud awareness.
-- Suspicious message education.
-- Online safety guidance.
-- Emergency awareness information.
+Common challenges include:
 
-### 👨‍👩‍👧 Caregiver Support
-- Elderly-focused assistance.
-- Caregiver connection features.
-- User-friendly support experience.
+- Difficulty understanding complex technology.
+- Lack of confidence while using digital applications.
+- Difficulty navigating smartphones and websites.
+- Exposure to online scams and digital fraud.
+- Limited access to simple and understandable digital education.
+- Difficulty interacting with traditional applications.
 
-### ♿ Accessibility
-- Simple navigation.
-- Large and readable text.
-- High-contrast design.
-- Elder-friendly interface.
-- Easy-to-use buttons and controls.
+Buddy Elder AI aims to address these challenges through a simple, AI-powered, and elderly-friendly assistance platform.
+
+## 💡 Our Solution
+
+Buddy Elder AI provides a conversational AI assistant designed to make technology easier to understand and use.
+
+Users can interact with Buddy to ask questions, learn digital skills, understand technology, and receive helpful guidance through a simplified experience.
+
+The platform is designed with accessibility and ease of use as its primary goals.
+
+## ✨ Key Features
+
+### 🤖 AI-Powered Assistant
+- Conversational AI assistance.
+- Natural-language question answering.
+- Easy-to-understand explanations.
+- Helpful guidance for everyday questions.
+- AI-powered educational support.
+
+### 👴 Elder-Friendly Interface
+- Simple and clear user interface.
+- Easy navigation.
+- Readable content.
+- Accessibility-focused experience.
+- Designed for elderly users with different levels of digital literacy.
+
+### 📚 Digital Literacy & Learning
+- Smartphone usage guidance.
+- Internet and web browsing assistance.
+- Email learning.
+- WhatsApp usage guidance.
+- Digital technology education.
+- Step-by-step explanations.
+
+### 🛡️ Digital Safety Awareness
+- Online scam awareness.
+- Fraud prevention education.
+- Safe internet usage guidance.
+- Awareness about suspicious messages and links.
+
+### 🗣️ Natural Interaction
+- Conversational interface.
+- Easy communication with the AI assistant.
+- Designed to reduce the complexity of traditional digital interactions.
+
+### 👨‍👩‍👧 Elderly Support
+- Assistance with everyday technology-related challenges.
+- Support for learning new digital skills.
+- Promotes confidence and independence when using technology.
+
+---
+
+## 🏗️ System Architecture
+
+```text
+              👴 Elderly User
+                     │
+                     ▼
+          ┌──────────────────────┐
+          │  Buddy Elder AI Web  │
+          │   User Interface     │
+          └──────────┬───────────┘
+                     │
+                     ▼
+          ┌──────────────────────┐
+          │   Backend API Server │
+          │   Node.js + Express  │
+          └──────────┬───────────┘
+                     │
+          ┌──────────┴───────────┐
+          │                      │
+          ▼                      ▼
+ ┌─────────────────┐   ┌──────────────────┐
+ │   Gemini AI     │   │   PostgreSQL     │
+ │ AI Processing   │   │   Supabase DB    │
+ └────────┬────────┘   └──────────────────┘
+          │
+          ▼
+ ┌──────────────────────────┐
+ │ Simple & Helpful Answers│
+ │  for Elderly Users      │
+ └──────────────────────────┘
+```
 
 ## 🛠️ Technology Stack
 
-- **Frontend:** React, TypeScript, Vite
-- **Styling:** Tailwind CSS
-- **Backend:** Node.js, Express.js
-- **AI:** Google Gemini API
-- **Database:** PostgreSQL / Supabase
-- **Authentication:** JWT-based authentication
-- **Deployment:** Vercel / Render
-- **Version Control:** Git & GitHub
+| Category | Technology |
+|---|---|
+| Frontend | React |
+| Programming Language | TypeScript |
+| Frontend Build Tool | Vite |
+| Styling | Tailwind CSS |
+| Backend | Node.js |
+| Backend Framework | Express.js |
+| AI Model | Google Gemini |
+| Database | PostgreSQL |
+| Database Platform | Supabase |
+| Authentication | JWT |
+| Frontend Deployment | Vercel |
+| Backend Deployment | Render |
+| Version Control | Git & GitHub |
 
-## 🏗️ Project Architecture
+## 🌐 Live Application
 
-```text
-Elderly User
-     │
-     ▼
-Buddy AI Web Interface
-     │
-     ├── Text Input
-     ├── Voice Input
-     └── Accessible UI
-     │
-     ▼
-Backend API (Node.js / Express)
-     │
-     ├── Authentication
-     ├── AI Processing
-     ├── Safety Layer
-     └── Database Management
-     │
-     ▼
-Google Gemini AI
-     │
-     ▼
-Simple & Helpful Response
-     │
-     ▼
-User / Caregiver Support
-```
+| Component | Link |
+|---|---|
+| Live Application | [buddy3103.vercel.app](https://buddy3103.vercel.app/) |
+| GitHub Repository | [OM2356/buddy3103](https://github.com/OM2356/buddy3103) |
 
 ## 🚀 Getting Started
+
+Follow these steps to run the project locally.
+
+### Prerequisites
+
+Install the following:
+
+- Node.js
+- npm
+- Git
+- Google Gemini API key
+- PostgreSQL database
 
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/OM2356/Buddy_Ai_Agent.git
+git clone https://github.com/OM2356/buddy3103.git
 ```
 
-### 2. Navigate to the Project
+### 2. Navigate to the Project Directory
 
 ```bash
-cd Buddy_Ai_Agent
+cd buddy3103
 ```
 
 ### 3. Install Dependencies
@@ -119,72 +174,139 @@ npm install
 
 ### 4. Configure Environment Variables
 
-Create a `.env` file in the project root and configure the required variables.
+Create a `.env` file in the project's root directory.
+
+Configure the environment variables required by your application:
 
 ```env
 GEMINI_API_KEY=your_gemini_api_key
+GEMINI_MODEL=your_gemini_model
+GEMINI_FALLBACK_MODEL=your_fallback_model
+
 DATABASE_URL=your_postgresql_connection_string
+
 JWT_SECRET=your_secure_jwt_secret
-PORT=3000
+ADMIN_PASSCODE=your_admin_passcode
+
+ALLOWED_ORIGINS=your_allowed_origins
+BUDDY_MESSAGING_NUMBER=your_messaging_number
+
+VITE_API_BASE_URL=your_backend_api_url
 ```
 
-> Never upload your `.env` file or API keys to GitHub.
+> **Security:** Never commit your `.env` file, database credentials, JWT secrets, or API keys to GitHub.
 
-### 5. Run the Application
+### 5. Run the Development Server
 
 ```bash
 npm run dev
 ```
 
-### 6. Build for Production
+### 6. Build the Application
 
 ```bash
 npm run build
 ```
 
-## 🌐 Live Demo
+### 7. Start the Production Server
 
-Add your deployed application link here:
-
-**Live Application:** [Buddy Elder AI](https://buddy3103.vercel.app/)
-
-## 📂 Project Structure
-
-```text
-Buddy_Ai_Agent/
-│
-├── client/              # Frontend application
-├── server/              # Backend APIs and server logic
-├── public/              # Static assets
-├── scripts/              # Build and utility scripts
-├── .env.example         # Environment variable template
-├── package.json         # Project dependencies and scripts
-└── README.md            # Project documentation
+```bash
+npm start
 ```
 
-*The directory structure may vary according to the current implementation.*
+---
 
-## 🔒 Security
+## ☁️ Deployment
 
-- Environment variables for sensitive credentials.
-- Authentication using secure tokens.
-- Protected backend endpoints.
-- Database-based persistent storage.
-- Safety-focused AI response handling.
+Buddy Elder AI uses a deployment architecture designed to separate the frontend and backend services.
 
-## 🎓 Project Purpose
+### Frontend – Vercel
 
-Buddy Elder AI aims to bridge the digital gap for senior citizens by combining artificial intelligence, accessibility, digital education, and user-friendly technology.
+The frontend is deployed on Vercel.
 
-The project demonstrates the practical application of AI agents to improve accessibility, digital literacy, and technology adoption among elderly people.
+Live URL:
+
+https://buddy3103.vercel.app/
+
+### Backend – Render
+
+The backend service is configured for deployment using Render.
+
+Deployment includes:
+
+- Node.js runtime.
+- Backend API service.
+- Environment variable configuration.
+- Production server execution.
+
+### Database – Supabase
+
+Supabase PostgreSQL is used for database infrastructure and persistent storage.
+
+Database responsibilities include supporting application data and backend persistence.
+
+---
+
+## 🔐 Security & Reliability
+
+The project is designed to use:
+
+- Environment variables for sensitive configuration.
+- JWT-based authentication.
+- Backend API architecture.
+- PostgreSQL database storage.
+- AI API credentials managed through server-side configuration.
+- Secure handling of application credentials.
+
+Sensitive credentials should never be exposed in frontend code or public repositories.
+
+---
+
+## 🎓 Project Objectives
+
+- Develop an AI agent for elderly assistance.
+- Make digital technology easier for senior citizens.
+- Improve digital literacy.
+- Promote safe internet usage.
+- Provide AI-powered educational support.
+- Develop an accessible user experience.
+- Demonstrate full-stack web development.
+- Integrate AI APIs with a backend application.
+- Implement database-backed application architecture.
+- Deploy a full-stack AI application to cloud platforms.
+
+---
+
+## 🔮 Future Enhancements
+
+- Voice-first AI interaction.
+- Marathi, Hindi, and English language support.
+- Personalized learning paths for elderly users.
+- Caregiver dashboard.
+- Elderly user profiles.
+- Daily check-ins.
+- Advanced scam detection and safety assistance.
+- Educational knowledge base with RAG.
+- Improved accessibility features.
+- Mobile-friendly and mobile application support.
+
+---
 
 ## 👨‍💻 Developer
 
 **Omkar Sathe**
 
+Computer Science Student | Software Developer | AI & ML Enthusiast
+
 - GitHub: [OM2356](https://github.com/OM2356)
-- Project: Buddy Elder AI
+- Repository: [Buddy Elder AI](https://github.com/OM2356/buddy3103)
+- Live Project: [Buddy Elder AI](https://buddy3103.vercel.app/)
 
 ---
 
-⭐ If you find this project useful, feel free to explore the repository and contribute to making technology more accessible for senior citizens.
+## 🌟 Project Vision
+
+> Our vision is to make technology accessible, understandable, and safer for every elderly person through intelligent AI assistance, digital education, and inclusive design.
+
+**Buddy Elder AI – Your friendly digital companion.**
+
